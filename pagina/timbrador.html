@@ -300,7 +300,7 @@
     <input type="file" id="arquivo" aria-label="Arquivo do documento" accept=".docx,.txt,.md">
     <details id="colar-bloco">
       <summary>Ou cole o texto aqui</summary>
-      <textarea id="texto-colado" placeholder="Cole o texto do documento. A primeira linha curta vira o título; linhas começando com # viram seções, e com - ou 1. viram listas."></textarea>
+      <textarea id="texto-colado" placeholder="Cole o texto do documento. Um cabeçalho entre linhas --- (tipo, area, projeto…) preenche o formulário. A primeira linha curta vira o título; linhas começando com # viram seções, e com - ou 1. viram listas."></textarea>
       <button type="button" class="acao" id="usar-texto">Usar este texto</button>
     </details>
     <label class="check" id="bloco-sobre" hidden><input type="checkbox" id="sobre-base" checked><span>Texto novo (colado, .txt, .md ou Word sem timbre) troca só o corpo de <strong id="sobre-ref"></strong>: código, histórico e responsáveis continuam.</span></label>
@@ -2352,6 +2352,44 @@ async function lerDocx(buf) {
   return saida;
 }
 
+/* Cabeçalho de configuração do texto (.md, .txt ou colado): um bloco entre linhas "---" no começo, com "campo: valor",
+   que preenche o formulário e sai do corpo. Sem nenhum campo conhecido, as linhas "---" são texto comum. Aqui só se
+   lê; quem confere os valores é o formulário (aplicarCabecalho). */
+const CAMPOS_CABECALHO = ["empresa", "tipo", "area", "projeto", "estado", "classificacao", "elaborado_por", "data_emissao"];
+function lerCabecalho(str) {
+  const nada = { campos: {}, corpo: str, avisos: [] };
+  const linhas = str.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
+  const ini = linhas.findIndex(l => l.trim());
+  if (ini < 0 || linhas[ini].trim() !== "---") return nada;
+  const campos = {}, avisos = [], ignorados = [];
+  const ler = l => {
+    const m = /^([^:]+):(.*)$/.exec(l);
+    return m && [semAcento(m[1]).replace(/ /g, "_"), m[2].trim().replace(/^(["'])(.*)\1$/, "$2").trim()];
+  };
+  const fim = linhas.findIndex((l, i) => i > ini && l.trim() === "---");
+  if (fim < 0) {
+    const prox = linhas.slice(ini + 1).find(l => l.trim()), c = prox && ler(prox.trim());
+    return c && CAMPOS_CABECALHO.includes(c[0]) ? { ...nada, avisos: ["O cabeçalho de configuração não foi fechado com ---: ele ficou no texto e nada foi preenchido."] } : nada;
+  }
+  for (const l of linhas.slice(ini + 1, fim).map(x => x.trim())) {
+    if (!l || l.startsWith("#")) continue;
+    const c = ler(l);
+    if (!c || !CAMPOS_CABECALHO.includes(c[0])) ignorados.push(l);
+    else if (c[1] && c[1] !== INDEFINIDO) campos[c[0]] = c[1];
+    else campos[c[0]] = "";
+  }
+  if (!Object.keys(campos).length) return nada;
+  if (ignorados.length) avisos.push(`Cabeçalho: ignorei ${ignorados.map(l => `"${l}"`).join(", ")}. Campos aceitos: ${CAMPOS_CABECALHO.join(", ")}.`);
+  return { campos, corpo: linhas.slice(fim + 1).join("\n"), avisos };
+}
+// dd/mm/aaaa ou aaaa-mm-dd → aaaa-mm-dd; data que não existe devolve ""
+function dataIso(t) {
+  let m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t); if (m) m = [t, m[3], m[2], m[1]]; else m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (!m) return "";
+  const iso = `${m[1]}-${m[2]}-${m[3]}`, d = new Date(iso + "T00:00:00Z");
+  return !isNaN(d) && d.toISOString().slice(0, 10) === iso ? iso : "";
+}
+
 // tituloConhecido: texto colado como nova versão; a primeira linha só sai do corpo se for o próprio título do documento
 function lerTexto(str, markdown, tituloConhecido) {
   const linhas = str.replace(/\r\n?/g, "\n").split("\n");
@@ -3973,6 +4011,46 @@ function capaPdf(pg, spec, tipoNome, larg, x0) {
     resetOriginal();
   }
 
+  // Cabeçalho do texto → formulário. Só vale o que o próprio formulário oferece; o resto vira aviso e o campo fica como
+  // está. Publicar e tornar obsoleto são decisão de quem está na página, nunca do arquivo.
+  let doCabecalho = {};       // campo → [valor antes, valor posto pelo cabeçalho do arquivo atual]
+  // Outro arquivo: o que o cabeçalho do anterior preencheu, e ninguém mudou, volta ao que era (o projeto de um não vai para o outro).
+  function desfazerCabecalho() {
+    for (const [campo, [antes, posto]] of Object.entries(doCabecalho)) {
+      if ($(campo).value !== posto) continue;
+      $(campo).value = antes;
+      if (campo === "empresa") mostrarLogo(antes);
+      if (campo === "data_emissao") dataManual = antes !== hojeISO();
+    }
+    doCabecalho = {};
+  }
+  function aplicarCabecalho(cab) {
+    const avisos = [...cab.avisos], feitos = [];
+    const NOMES = { empresa: "Empresa", tipo: "Tipo", area: "Área", projeto: "Projeto", estado: "Estado", classificacao: "Classificação", elaborado_por: "Elaborado por", data_emissao: "Data de emissão" };
+    for (const [campo, valor] of Object.entries(cab.campos)) {
+      if (!valor) continue;
+      const nome = NOMES[campo], sel = $(campo);
+      let novo = valor, mostra = valor;
+      if (sel.tagName === "SELECT") {
+        const v = semAcento(valor);
+        if (campo === "estado" && ["oficial", "obsoleto"].includes(v)) { avisos.push(`Cabeçalho: o estado ${valor} não entra pelo arquivo. Escolha no formulário, com os dados da aprovação ou da substituição.`); continue; }
+        const o = [...sel.options].find(x => v && [x.value, x.textContent, x.textContent.replace(/\s*\([^()]*\)\s*$/, "")].some(t => semAcento(t) === v));
+        if (!o) { avisos.push(`Cabeçalho: ${nome} "${valor}" não está entre as opções. O campo ficou como estava.`); continue; }
+        novo = o.value; mostra = o.textContent;
+      } else if (campo === "projeto") novo = mostra = projetoCanonico(valor);
+      else if (campo === "data_emissao" && !(novo = dataIso(valor))) { avisos.push(`Cabeçalho: Data de emissão "${valor}" não é uma data válida (use dd/mm/aaaa). O campo ficou como estava.`); continue; }
+      if (anterior && ["empresa", "tipo", "area", "projeto"].includes(campo)) {   // atualização: a identificação é a da ficha
+        if (novo !== sel.value) avisos.push(`Cabeçalho: ${nome} "${valor}" não foi usado, porque este texto atualiza ${codigoDe(anterior)}. Para mudar, altere no formulário.`);
+        continue;
+      }
+      doCabecalho[campo] = [sel.value, novo]; sel.value = novo; feitos.push(`${nome}: ${mostra}`);
+      if (campo === "empresa") mostrarLogo(novo);
+      if (campo === "data_emissao") dataManual = novo !== hojeISO();
+      if (campo === "estado" && anterior) $("versao").value = sugerirAtualizacao(anterior, $("mudanca").value).versao;
+    }
+    return (feitos.length ? [`Preenchido pelo cabeçalho do arquivo: ${feitos.join(" · ")}.`] : []).concat(avisos);
+  }
+
   async function carregar(arquivo) {
     if (!arquivo) return;
     const ext = arquivo.name.toLowerCase().split(".").pop();
@@ -3981,7 +4059,7 @@ function capaPdf(pg, spec, tipoNome, larg, x0) {
     if (!MARCA_CARREGADA) return msg("Configure primeiro a marca da organização (botão Configurar, acima).", "erro");
     conteudo = null; anterior = null; $("gerar").disabled = true; msg("Lendo o arquivo…");
     try {
-      let lido, buscado = null, sobre = null;
+      let lido, buscado = null, sobre = null, cab = null;
       const codigo = $("busca-documento").value.trim().toUpperCase();
       const naBase = () => (sobre = !codigo && base && $("sobre-base").checked ? JSON.parse(JSON.stringify(base.ficha)) : null);
       if (!["docx", "txt", "md"].includes(ext)) throw new Error("Formato não aceito. Use .docx, .txt ou .md (arquivos .doc antigos: abra no Word e salve como .docx).");
@@ -3992,7 +4070,8 @@ function capaPdf(pg, spec, tipoNome, larg, x0) {
       } else {
         if (codigo) buscado = await fichaVigente(codigo); else naBase();
         const ref = buscado || sobre;
-        lido = lerTexto(await arquivo.text(), ext === "md", ref ? ref.titulo || "" : undefined);
+        cab = lerCabecalho(await arquivo.text());
+        lido = lerTexto(cab.corpo, ext === "md", ref ? ref.titulo || "" : undefined);
         if (ref) lido.ficha = ref;
       }
       if (lido.ficha && lido.ficha.estado === "OBSOLETO")
@@ -4001,6 +4080,7 @@ function capaPdf(pg, spec, tipoNome, larg, x0) {
         ? "Não encontrei texto no corpo deste .docx. Costuma acontecer quando o conteúdo está só em imagem, em caixas de texto que o Word não expõe, ou quando o arquivo é um .doc antigo renomeado: abra no Word, use Arquivo > Salvar como > Documento do Word (.docx) e envie de novo. Se o texto for imagem (digitalização), copie o texto para um .txt."
         : "Não encontrei texto no arquivo: ele está vazio ou só tem espaços.");
       conteudo = lido;
+      desfazerCabecalho();
       // documento timbrado lido agora vira a base do próximo texto novo; conteúdo sem ficha e sem base começa documento novo
       if (!sobre) { base = null;
         if (lido.ficha && !buscado) try { conferirFicha(lido.ficha, arquivo.name); base = { ficha: JSON.parse(JSON.stringify(lido.ficha)) }; } catch (e) { /* não serve de base */ } }
@@ -4020,12 +4100,13 @@ function capaPdf(pg, spec, tipoNome, larg, x0) {
         if (sobre) $("detectado").innerHTML = `<strong>${arquivo.colado ? "Texto colado" : escH(arquivo.name)} como corpo novo de</strong> ${escH(refVersao(anterior))} · ${escH(nomeEstado(anterior.estado))}<br>` +
           "<span>Código, histórico e responsáveis vêm do documento carregado antes; o corpo é o conteúdo novo. Escolha se sobe a revisão ou a versão e diga o que mudou.</span>"; }
       else if (/-r\d+$|^\d+\.\d+$/.test($("versao").value) && $("versao").value !== "1.0") $("versao").value = "1.0";
+      const mensagens = (cab ? aplicarCabecalho(cab) : []).concat(conteudo.avisos || []);
       $("soltar").classList.add("cheio");
       const sufixo = buscado ? ` · nova versão de ${buscado.codigo}` : sobre ? ` · corpo novo de ${codigoDe(sobre)}` : "";
       $("soltar-titulo").textContent = arquivo.colado ? `Texto colado${sufixo} (${conteudo.blocos.length} bloco${conteudo.blocos.length === 1 ? "" : "s"})` : arquivo.name + sufixo;
       $("soltar-dica").textContent = "Clique, solte outro arquivo ou cole outro texto para trocar";
       $("gerar").disabled = false;
-      msg((conteudo.avisos || []).length ? "<ul>" + conteudo.avisos.map(x => `<li>${escH(x)}</li>`).join("") + "</ul>" : "");
+      msg(mensagens.length ? "<ul>" + mensagens.map(x => `<li>${escH(x)}</li>`).join("") + "</ul>" : "");
     } catch (e) {
       $("soltar").classList.remove("cheio"); $("soltar-titulo").textContent = "Clique ou arraste o arquivo aqui";
       $("soltar-dica").textContent = "Word (.docx), texto (.txt) ou Markdown (.md). Pode soltar em qualquer lugar da tela ou colar com Ctrl+V.";

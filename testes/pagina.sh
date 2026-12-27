@@ -119,6 +119,10 @@ print("\n".join(dif) or len(casos)); sys.exit(1 if dif else 0)
 PYV2
 then echo "  ok    versão da atualização: página e gerador iguais ($(cat "$saida/.log") casos)"
 else echo "  FALHA versão da atualização página × gerador"; sed 's/^/        /' "$saida/.log"; falhas=$((falhas + 1)); fi
+# cabeçalho de configuração do .md: preenche o formulário, sai do corpo e avisa o que não vale
+if node "$raiz/testes/pagina_cabecalho.js" "$saida/marca.json" "$saida"/gerador/ACME-POP-ECO-003_v1.0_OFICIAL_*.docx > "$saida/.log" 2>&1
+then echo "  ok    cabeçalho do .md: formulário preenchido e avisos ($(tail -1 "$saida/.log"))"
+else echo "  FALHA cabeçalho do .md"; sed 's/^/        /' "$saida/.log"; falhas=$((falhas + 1)); fi
 # prévia em PDF (botão Visualizar): o núcleo da página desenha cada documento; o PDF tem de ser válido (xref no lugar
 # certo, uma página por /Page) e trazer o código, a paginação "Página X de Y" e o título
 python3 - "$raiz/testes/espec-rel.json" "$saida/rel-numerado.json" <<'PY4'

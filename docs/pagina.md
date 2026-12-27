@@ -42,6 +42,13 @@ Python embutido divergiam, **o gerador venceu nos sete pontos** (ver seção 4 d
   até escolher Oficial/Obsoleto, digitar na busca ou já ter uma pasta guardada; no primeiro
   uso, a busca pedia a pasta sem que o botão aparecesse. Só o campo de número continua
   restrito à publicação.
+- Cabeçalho do texto (27/12/2026): bloco entre linhas `---` no começo do .md, .txt ou texto
+  colado preenche empresa, tipo, area, projeto, estado, classificacao, elaborado_por e
+  data_emissao, e sai do corpo (`lerCabecalho` no núcleo, `aplicarCabecalho` no formulário).
+  Valor inválido vira aviso e o campo fica como estava; oficial e obsoleto não entram pelo
+  arquivo; na atualização, a identificação continua a da ficha. O que um arquivo preencheu
+  é desfeito ao carregar outro. Só a página: o gerador não lê .md. Instruções prontas para
+  quem escreve o texto (pessoa ou IA): `docs/markdown.md`. Teste: `testes/pagina_cabecalho.js`.
 - Progresso da pasta e painel do inventário (04/11/2026): pela rede, conectar a pasta
   (procurar o `lista-mestra.json` e mapear as pastas) leva segundos. `progresso(texto)`
   mostra uma barra e quantas pastas já foram lidas no próprio bloco da lista mestra, e
