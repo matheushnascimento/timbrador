@@ -38,6 +38,10 @@ Python embutido divergiam, **o gerador venceu nos sete pontos** (ver seção 4 d
   (`timbrador.tema`), lido por um script no `<head>` antes de desenhar. O `visual`
   grava as cores neutras em `--v-*`, que só o tema claro usa; texto na cor da marca
   usa `--cor-texto` (clareada no escuro). Cor nova na página: variável, nos dois temas.
+- Lista mestra sempre visível (27/12/2026): o bloco com **Conectar pasta** ficava escondido
+  até escolher Oficial/Obsoleto, digitar na busca ou já ter uma pasta guardada; no primeiro
+  uso, a busca pedia a pasta sem que o botão aparecesse. Só o campo de número continua
+  restrito à publicação.
 - Progresso da pasta e painel do inventário (04/11/2026): pela rede, conectar a pasta
   (procurar o `lista-mestra.json` e mapear as pastas) leva segundos. `progresso(texto)`
   mostra uma barra e quantas pastas já foram lidas no próprio bloco da lista mestra, e
