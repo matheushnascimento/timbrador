@@ -60,9 +60,10 @@
   .msg ul { margin:6px 0 0; padding-left:20px; color:var(--suave); font-weight:400; }
   .campo-erro { border-color:var(--erro) !important; }
   [hidden] { display:none !important; }
-  /* A lista mestra e o campo de número são da publicação: quem só redige nunca os vê. */
-  .lista, .campo-numero { display:none; }
-  body.publicando .lista, body.com-lista .lista, body.conectando .lista, body.com-busca .lista, body.publicando .campo-numero { display:block; }
+  /* O campo de número é da publicação. A lista mestra aparece sempre: é por ela que se conecta a pasta, de que
+     dependem também a busca de documento publicado e a escolha de projeto. */
+  .campo-numero { display:none; }
+  body.publicando .campo-numero { display:block; }
   /* Progresso da pasta: pela rede, procurar a lista e mapear as pastas leva segundos; a barra mostra que está andando. */
   .progresso { margin-top:8px; font-size:13px; color:var(--suave); }
   .progresso .barra { height:4px; border-radius:2px; background:var(--linha); overflow:hidden; margin-bottom:6px; }
@@ -288,15 +289,15 @@
     <label for="empresa">1. Empresa</label>
     <select id="empresa"></select>
 
-    <label for="arquivo">2. Arquivo</label>
-    <input type="search" id="busca-documento" list="lista-codigos" autocomplete="off" aria-label="Buscar documento publicado na lista mestra" placeholder="Conecte a pasta para buscar um documento publicado">
+    <label for="busca-documento">2. Arquivo</label>
+    <input type="search" id="busca-documento" list="lista-codigos" autocomplete="off" aria-label="Buscar documento publicado na lista mestra" placeholder="Para buscar um documento publicado, conecte a pasta em Lista mestra">
     <datalist id="lista-codigos"></datalist>
     <div class="dica" id="busca-dica">Opcional. Escolha um documento publicado e depois cole o texto novo (ou envie .txt, .md ou Word sem timbre): o conteúdo vira nova versão dele. Arquivo já timbrado, minuta inclusive, dispensa a busca.</div>
     <div class="soltar" id="soltar" tabindex="0" role="button">
       <strong id="soltar-titulo">Clique ou arraste o arquivo aqui</strong>
       <span id="soltar-dica">Word (.docx), texto (.txt) ou Markdown (.md). Pode soltar em qualquer lugar da tela ou colar com Ctrl+V.</span>
     </div>
-    <input type="file" id="arquivo" accept=".docx,.txt,.md">
+    <input type="file" id="arquivo" aria-label="Arquivo do documento" accept=".docx,.txt,.md">
     <details id="colar-bloco">
       <summary>Ou cole o texto aqui</summary>
       <textarea id="texto-colado" placeholder="Cole o texto do documento. A primeira linha curta vira o título; linhas começando com # viram seções, e com - ou 1. viram listas."></textarea>
@@ -3619,8 +3620,6 @@ function capaPdf(pg, spec, tipoNome, larg, x0) {
     mostrarDestino(); mostrarCodigos();
     const ligada = !!lista;
     $("lista-bloco").classList.toggle("ligada", ligada);
-    // Quem já tem a lista à mão continua vendo o bloco, mesmo redigindo uma minuta.
-    document.body.classList.toggle("com-lista", ligada || !!lembrada);
     $("lista-inventariar").hidden = !pasta;
     $("lista-conectar").textContent = ligada ? (pasta ? "Trocar pasta" : "Trocar arquivo")
       : lembrada ? `Reconectar ${lembrada.name}` : (temPasta ? "Conectar pasta" : "Carregar lista-mestra.json");
@@ -3808,7 +3807,6 @@ function capaPdf(pg, spec, tipoNome, larg, x0) {
   // Progresso no próprio bloco da lista mestra (a mensagem geral fica no fim do formulário, longe do botão).
   let pastasLidas = 0;
   function progresso(texto) {
-    document.body.classList.toggle("conectando", texto !== null);
     $("lista-progresso").hidden = texto === null;
     if (texto !== null) $("lista-progresso-texto").textContent = texto;
   }
@@ -4282,7 +4280,7 @@ function capaPdf(pg, spec, tipoNome, larg, x0) {
   function vigentes() { return !lista ? [] : listaNormalizar(lista).documentos.filter(d => d.numero && d.arquivo && d.estado !== "OBSOLETO"); }
   function mostrarCodigos() {
     const dl = $("lista-codigos"); dl.innerHTML = "";
-    $("busca-documento").placeholder = lista ? "Buscar documento publicado: código ou título" : "Conecte a pasta para buscar um documento publicado";
+    $("busca-documento").placeholder = lista ? "Buscar documento publicado: código ou título" : "Para buscar um documento publicado, conecte a pasta em Lista mestra";
     for (const d of vigentes()) { const o = document.createElement("option"); o.value = d.codigo; o.label = `${d.titulo || ""} · v${d.versao} · ${nomeEstado(d.estado)}`; dl.appendChild(o); }
   }
   function conferirFicha(ficha, onde, codigo) {
@@ -4307,8 +4305,6 @@ function capaPdf(pg, spec, tipoNome, larg, x0) {
     return c.ficha;
   }
   $("usar-texto").addEventListener("click", () => carregarTexto($("texto-colado").value));
-  // com algo na busca, o bloco da pasta aparece mesmo antes de escolher o estado
-  $("busca-documento").addEventListener("input", () => document.body.classList.toggle("com-busca", !!$("busca-documento").value.trim()));
   document.addEventListener("paste", e => {
     const alvo = document.activeElement;
     if (alvo && (alvo.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(alvo.tagName))) return;
